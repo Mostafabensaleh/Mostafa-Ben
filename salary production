@@ -1,0 +1,49 @@
+import pandas as pd
+def prepare_input(years_exp: float, education: str, job_title: str) -> pd.DataFrame:
+    return pd.DataFrame({
+        "Years of Experience": [float(years_exp)],
+        "Education Level": [education.strip()],
+        "Job Title": [job_title.strip()]
+    })
+import os
+import joblib
+import numpy as np
+from model.preprocess import prepare_input
+MODEL_PATH = os.path.join("saved_model", "salary_pipeline.pkl")
+model = joblib.load(MODEL_PATH)
+def inference(years_exp: float, education: str, job_title: str) -> dict:
+    input_df = prepare_input(years_exp, education, job_title)
+    transformed_input = model.named_steps['preprocessor'].transform(input_df)
+    rf_model = model.named_steps['regressor']
+    tree_preds = [tree.predict(transformed_input)[0] for tree in rf_model.estimators_]
+    
+    predicted_salary = float(np.mean(tree_preds))
+    std_dev = float(np.std(tree_preds))
+    return {
+        "predicted_salary": round(predicted_salary, 2),
+        "lower_bound": round(max(0.0, predicted_salary - std_dev), 2),
+        "upper_bound": round(predicted_salary + std_dev, 2)
+    }
+import streamlit as st
+from model.predict import inference
+st.set_page_config(page_title="Salary Prediction", page_icon="💼", layout="centered")
+st.title("💼 Employee Salary Prediction")
+with st.form("salary_form"):
+    years_exp = st.slider("Years of Experience", 0.0, 35.0, 3.0, 0.5)
+    education = st.selectbox("Education Level", ["Bachelor's", "Master's", "PhD"])
+    job_title = st.selectbox(
+        "Job Title",
+        [
+            "Software Engineer", "Data Scientist", "Data Analyst",
+            "Product Manager", "Marketing Manager", "Sales Associate",
+            "HR Manager", "Senior Software Engineer", "Director of Operations"
+        ]
+    )
+    custom_job = st.text_input("Or enter a custom Job Title (optional)")
+    submitted = st.form_submit_button("Predict Salary")
+if submitted:
+    final_job = custom_job if custom_job.strip() else job_title
+    result = inference(years_exp, education, final_job)
+    st.divider()
+    st.success(f"Estimated Annual Salary: **${result['predicted_salary']:,.2f}**")
+    st.info(f"Expected Range: **${result['lower_bound']:,.2f}** – **${result['upper_bound']:,.2f}**")
